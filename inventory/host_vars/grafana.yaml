@@ -102,10 +102,12 @@ alertmanager_route:
         alertname: Watchdog
       receiver: "null"
 
-grafana_url: http://0.0.0.0/grafana/
-grafana_ini.security:
-  admin_user: "{{ lookup('community.general.onepassword', 'grafana admin', vault='nas', field='username') }}"
-  admin_password: "{{ lookup('community.general.onepassword', 'grafana admin', vault='nas', field='password') }}"
+grafana_ini:
+  server:
+    root_url: http://0.0.0.0/grafana/
+  security:
+    admin_user: "{{ lookup('community.general.onepassword', 'grafana admin', vault='nas', field='username') }}"
+    admin_password: "{{ lookup('community.general.onepassword', 'grafana admin', vault='nas', field='password') }}"
 grafana_datasources:
   - name: prometheus
     type: prometheus

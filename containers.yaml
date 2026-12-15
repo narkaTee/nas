@@ -23,6 +23,11 @@
 
 - name: Setup grafana container
   hosts: grafana
+  pre_tasks:
+    - name: Install Grafana repository dependency
+      ansible.builtin.apt:
+        name: python3-debian
+        state: present
   roles:
     - prometheus.prometheus.prometheus
     - prometheus.prometheus.blackbox_exporter
