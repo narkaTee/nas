@@ -18,7 +18,19 @@ Fileshare backups and various services in nspawn containers.
 
 see [nas](docs/nas.md)
 
+### Commands
+
+```sh
+./setup nas                          # Provision the NAS
+./container-setup.sh                 # Provision NAS containers
+./container-setup.sh --limit grafana --check --diff  # Preview Grafana changes
+```
+
 ## ha-host
+
+```sh
+./setup ha-host                      # Provision the HA host
+```
 
 **Provision locally in tmux!** Bride setup could interfere with the ssh connection.
 
