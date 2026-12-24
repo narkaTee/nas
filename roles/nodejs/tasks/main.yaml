@@ -1,0 +1,102 @@
+---
+- name: Validate Node.js role settings
+  ansible.builtin.assert:
+    that:
+      - nodejs_major is integer and nodejs_major > 0
+      - nodejs_bootstrap_version is match('^v[1-9][0-9]*\.[0-9]+\.[0-9]+$')
+      - nodejs_bootstrap_version.startswith('v' ~ nodejs_major ~ '.')
+      - nodejs_release_cooldown_days is integer and nodejs_release_cooldown_days >= 0
+      - nodejs_auto_updates is boolean
+      - ansible_facts['architecture'] in nodejs_release_architectures
+    quiet: true
+
+- name: Install Node.js updater dependencies
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - gpg
+      - gpgv
+      - libatomic1
+      - libstdc++6
+      - python3
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create Node.js updater directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /etc/nodejs-updater, mode: "0755"}
+    - {path: /opt/nodejs, mode: "0755"}
+    - {path: /usr/local/libexec, mode: "0755"}
+    - {path: /var/lib/nodejs-updater, mode: "0700"}
+
+- name: Install the Node.js updater
+  ansible.builtin.copy:
+    src: nodejs-update.py
+    dest: /usr/local/libexec/nodejs-update
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure the Node.js update channel
+  ansible.builtin.template:
+    src: settings.json.j2
+    dest: /etc/nodejs-updater/settings.json
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Bootstrap a signed Node.js release
+  ansible.builtin.command:
+    argv: [/usr/local/libexec/nodejs-update, --bootstrap, "{{ nodejs_bootstrap_version }}"]
+  register: nodejs_bootstrap
+  changed_when: "'Activated Node.js ' in nodejs_bootstrap.stdout"
+  when: not ansible_check_mode
+
+- name: Install Node.js automatic update units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ nodejs_update_units }}"
+  when: nodejs_auto_updates
+
+- name: Enable the Node.js update timer
+  ansible.builtin.systemd_service:
+    name: nodejs-update.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: nodejs_auto_updates
+
+- name: Remove Node.js automatic updates when disabled
+  when: not nodejs_auto_updates
+  block:
+    - name: Check for installed Node.js update units
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ item }}"
+      loop: "{{ nodejs_update_units }}"
+      register: nodejs_installed_units
+
+    - name: Stop installed Node.js update units
+      ansible.builtin.systemd_service:
+        name: "{{ item.item }}"
+        state: stopped
+        enabled: "{{ false if item.item.endswith('.timer') else omit }}"
+      loop: "{{ nodejs_installed_units.results }}"
+      when: item.stat.exists
+
+    - name: Remove the Node.js update unit files
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}"
+        state: absent
+      loop: "{{ nodejs_update_units }}"
+      notify: Reload systemd after removing Node.js update units

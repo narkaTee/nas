@@ -1,0 +1,7 @@
+---
+nodejs_release_architectures:
+  aarch64: arm64
+  x86_64: x64
+nodejs_update_units:
+  - nodejs-update.timer
+  - nodejs-update.service

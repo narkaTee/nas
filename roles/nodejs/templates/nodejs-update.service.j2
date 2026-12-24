@@ -1,0 +1,15 @@
+[Unit]
+Description=Install an eligible signed Node.js release
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/nodejs-update
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/nodejs /var/lib/nodejs-updater

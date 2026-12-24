@@ -1,0 +1,5 @@
+---
+nodejs_major: 26
+nodejs_bootstrap_version: v26.15.1
+nodejs_release_cooldown_days: 3
+nodejs_auto_updates: false

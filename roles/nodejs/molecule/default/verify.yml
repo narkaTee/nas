@@ -1,0 +1,47 @@
+---
+- name: Verify that disabling updates removes the timer but keeps Node.js
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Verify the updater trust and cache behavior
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../../tests/test_updater.py"]
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+
+    - name: Check that the Node.js runtime still works
+      ansible.builtin.command:
+        argv: [/opt/nodejs/current/bin/node, --version]
+      register: nodejs_final_version
+      changed_when: false
+
+    - name: Check whether the timer is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, nodejs-update.timer]
+      register: nodejs_timer_active
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether the timer is enabled
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, nodejs-update.timer]
+      register: nodejs_timer_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Check for installed update unit files
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ item }}"
+      loop:
+        - nodejs-update.timer
+        - nodejs-update.service
+      register: nodejs_unit_files
+
+    - name: Verify runtime and timer removal
+      ansible.builtin.assert:
+        that:
+          - nodejs_final_version.stdout is match('^v26\.')
+          - nodejs_timer_active.rc != 0
+          - nodejs_timer_enabled.rc != 0
+          - nodejs_unit_files.results | selectattr('stat.exists') | list | length == 0

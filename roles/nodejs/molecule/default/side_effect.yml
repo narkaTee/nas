@@ -1,0 +1,38 @@
+---
+- name: Verify the timer installation and then disable automatic updates
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Verify that the installed Node.js runs
+      ansible.builtin.command:
+        argv: [/opt/nodejs/current/bin/node, --version]
+      register: nodejs_first_version
+      changed_when: false
+
+    - name: Verify that the update timer is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, nodejs-update.timer]
+      changed_when: false
+
+    - name: Verify that the update timer is enabled
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, nodejs-update.timer]
+      changed_when: false
+
+    - name: Check that the release keyring was fetched and cached
+      ansible.builtin.stat:
+        path: /var/lib/nodejs-updater/release-keys.kbx
+      register: nodejs_cached_keyring
+
+    - name: Verify that Node.js 26 was installed with the cached keyring
+      ansible.builtin.assert:
+        that:
+          - nodejs_first_version.stdout is match('^v26\.')
+          - nodejs_cached_keyring.stat.exists
+          - nodejs_cached_keyring.stat.size > 0
+
+    - name: Reapply the Node.js role with automatic updates disabled
+      ansible.builtin.include_role:
+        name: ../../../nodejs
+      vars:
+        nodejs_auto_updates: false

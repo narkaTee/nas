@@ -1,0 +1,5 @@
+{
+  "major": {{ nodejs_major }},
+  "cooldown_days": {{ nodejs_release_cooldown_days }},
+  "arch": {{ nodejs_release_architectures[ansible_facts['architecture']] | to_json }}
+}

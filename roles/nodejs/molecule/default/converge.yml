@@ -1,0 +1,10 @@
+---
+- name: Install Node.js and enable automatic updates
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Apply the Node.js role with automatic updates enabled
+      ansible.builtin.include_role:
+        name: ../../../nodejs
+      vars:
+        nodejs_auto_updates: true
