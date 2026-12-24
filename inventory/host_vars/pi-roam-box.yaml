@@ -7,12 +7,17 @@ nodejs_release_cooldown_days: 3
 nodejs_auto_updates: true
 
 pi_roam_user: "{{ hostvars['localhost'].pi_roam_fields.user | trim }}"
+pi_roam_dns_label: pi-roam
+pi_roam_dns_zone: "{{ hostvars['localhost'].pi_roam_fields.zone | trim | lower }}"
+pi_roam_fqdn: "{{ pi_roam_dns_label }}.{{ pi_roam_dns_zone }}"
+pi_roam_home_network: 10.143.174.0/24
+pi_roam_wireguard_ipv4: "{{ wireguard_address.split('/')[0] }}"
 
 wireguard_interface: wg0
 wireguard_address: 10.77.0.2/32
 wireguard_listen_port: 51820
 wireguard_peer_allowed_ips:
-  - 10.143.174.0/24
+  - "{{ pi_roam_home_network }}"
 wireguard_private_key: "{{ hostvars['localhost'].pi_roam_fields['wireguard-private-key'] | trim }}"
 wireguard_peer_public_key: "{{ hostvars['localhost'].pi_roam_fields['wireguard-remote-public-key'] | trim }}"
 wireguard_peer_endpoint: "{{ hostvars['localhost'].pi_roam_fields['wireguard-remote-endpoint'] | trim }}"
@@ -26,7 +31,10 @@ nftables_config:
       - baseline
       - dhcp_client
       - ssh
-    rules: []
+    rules:
+      - >-
+        iifname "{{ wireguard_interface }}" ip saddr {{ pi_roam_home_network }}
+        ip daddr {{ pi_roam_wireguard_ipv4 }} tcp dport 443 accept
   forward:
     rules:
       - 'iifname "{{ wireguard_interface }}" drop'
@@ -35,3 +43,33 @@ nftables_config:
     rules:
       - 'oifname "{{ wireguard_interface }}" ct state established,related accept'
       - 'oifname "{{ wireguard_interface }}" drop'
+
+cloudflare_dns_api_token: "{{ hostvars['localhost'].pi_roam_fields['cloudflare-api-token'] | trim }}"
+cloudflare_dns_records:
+  - zone: "{{ pi_roam_dns_zone }}"
+    record: "{{ pi_roam_dns_label }}"
+    type: A
+    value: "{{ pi_roam_wireguard_ipv4 }}"
+    proxied: false
+    solo: true
+
+certbot_dns_cloudflare_api_token: "{{ cloudflare_dns_api_token }}"
+certbot_dns_email: "{{ hostvars['localhost'].pi_roam_fields['letsencrypt-email'] | default('') | trim }}"
+certbot_dns_certs:
+  - domains:
+      - "{{ pi_roam_fqdn }}"
+certbot_dns_deploy_hooks:
+  - systemctl reload nginx.service
+
+nginx_start_after:
+  - "wg-quick@{{ wireguard_interface }}.service"
+nginx_sites:
+  - server_name: "{{ pi_roam_fqdn }}"
+    listen_address: "{{ pi_roam_wireguard_ipv4 }}"
+    upstream: http://127.0.0.1:8799
+    certificate: "/etc/letsencrypt/live/{{ pi_roam_fqdn }}/fullchain.pem"
+    certificate_key: "/etc/letsencrypt/live/{{ pi_roam_fqdn }}/privkey.pem"
+    websockets: true
+    proxy_buffering: false
+    proxy_read_timeout: 300
+    client_max_body_size: 32m

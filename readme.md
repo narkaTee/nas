@@ -49,6 +49,9 @@ After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
 |---|---|
 | `host` | VM public IP or hostname |
 | `user` | Dedicated Linux user for Pi Roam, for example `piroam` |
+| `zone` | Cloudflare DNS zone, for example `example.com` |
+| `cloudflare-api-token` | Token with DNS edit permission for that zone |
+| `letsencrypt-email` | Optional ACME account contact email |
 | `wireguard-private-key` | `[Interface] PrivateKey` from the export |
 | `wireguard-remote-public-key` | `[Peer] PublicKey` from the export |
 | `wireguard-remote-endpoint` | `[Peer] Endpoint` from the export, including the port |
@@ -56,6 +59,7 @@ After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
 
 Generate wireguard credentials manually or if you are lucky the remote site can generate a config for you.
 
+The DNS name uses the `pi-roam` label from the host inventory and the `zone` from 1Password.
 The playbook reads the 1Password item once per run.
 If you have multiple accounts, prefix the command with `OP_ACCOUNT='YOUR_ACCOUNT_ID'`.
 
@@ -65,13 +69,27 @@ uv run ansible-playbook playbook-pi-roam-box.yaml
 
 It stores the VM's WireGuard config at `/etc/wireguard/wg0.conf` with root-only access so the tunnel can start after reboot.
 
-Pi Roam runs on `127.0.0.1:8799` as the dedicated user. From the home LAN:
+Pi Roam runs on `127.0.0.1:8799`. The playbook creates a DNS-only Cloudflare
+record pointing to `10.77.0.2`, gets a Let's Encrypt certificate via DNS, and
+proxies HTTPS only over WireGuard. Certbot renews it and reloads nginx after
+successful renewal. Without `letsencrypt-email`, Certbot registers without a
+contact email.
+
+For the first sign-in, open an SSH forward from the home LAN:
 
 ```sh
-ssh -N -L 8799:127.0.0.1:8799 ansible@10.77.0.2
+ssh -L 8799:127.0.0.1:8799 ansible@<ip>
+sudo -iu <user>
+pi-roam # prints login links
 ```
 
-Open `http://localhost:8799`. On the VM, use `sudo -iu piroam` (or your chosen name) to run `pi-roam status`. See the [Pi Roam role](roles/pi_roam/README.md) for install paths and switching to the official installer.
+Sign in at `http://localhost:8799` and add the full hostname, such as
+`pi-roam.example.com`, in Pi Roam's **Public address** settings. Then visit
+`https://pi-roam.example.com` from the LAN.
+Remember to add a DNS rebinding exception for that hostname.
+
+On the VM, use `sudo -iu piroam` (or your chosen name) to run `pi-roam status`.
+See the [Pi Roam role](roles/pi_roam/README.md) for switching installers.
 
 # Hetzner bootstrap
 

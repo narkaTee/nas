@@ -1,0 +1,41 @@
+---
+- name: Verify the HTTPS reverse proxy
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Get the nested origin path through validated TLS
+      ansible.builtin.command:
+        argv:
+          - curl
+          - --noproxy
+          - "*"
+          - --fail
+          - --silent
+          - --show-error
+          - --cacert
+          - /etc/ssl/certs/molecule-nginx.pem
+          - --resolve
+          - proxy.example.test:9443:127.0.0.1
+          - https://proxy.example.test:9443/nested/test.txt
+      register: nginx_proxy_response
+      changed_when: false
+
+    - name: Inspect all nginx's listening TCP sockets
+      ansible.builtin.command:
+        argv: [ss, -Hltnp]
+      register: nginx_proxy_sockets
+      changed_when: false
+
+    - name: Check that systemd waits for the configured origin
+      ansible.builtin.command:
+        argv: [systemctl, show, nginx.service, --property=After, --value]
+      register: nginx_proxy_after
+      changed_when: false
+
+    - name: Verify HTTPS routing, bind address, and startup dependency
+      ansible.builtin.assert:
+        that:
+          - nginx_proxy_response.stdout == 'proxied without rewriting'
+          - nginx_proxy_sockets.stdout_lines | select('search', 'nginx') | list | length == 1
+          - "'127.0.0.1:9443' in (nginx_proxy_sockets.stdout_lines | select('search', 'nginx') | first)"
+          - "'molecule-nginx-origin.service' in nginx_proxy_after.stdout.split()"

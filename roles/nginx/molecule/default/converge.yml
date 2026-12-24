@@ -1,0 +1,75 @@
+---
+- name: Set up a test origin and HTTPS reverse proxy
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Install test dependencies
+      ansible.builtin.apt:
+        name: [curl, iproute2, openssl]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Generate the test HTTPS certificate
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -newkey
+          - rsa:2048
+          - -noenc
+          - -days
+          - "7"
+          - -subj
+          - /CN=proxy.example.test
+          - -addext
+          - subjectAltName=DNS:proxy.example.test
+          - -keyout
+          - /etc/ssl/private/molecule-nginx.key
+          - -out
+          - /etc/ssl/certs/molecule-nginx.pem
+        creates: /etc/ssl/certs/molecule-nginx.pem
+
+    - name: Create a nested path for the test origin
+      ansible.builtin.file:
+        path: /var/www/molecule-nginx/nested
+        state: directory
+        mode: "0755"
+
+    - name: Create a test response on the nested path
+      ansible.builtin.copy:
+        content: "proxied without rewriting\n"
+        dest: /var/www/molecule-nginx/nested/test.txt
+        mode: "0644"
+
+    - name: Install a local HTTP origin for the proxy
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/molecule-nginx-origin.service
+        mode: "0644"
+        content: |
+          [Service]
+          ExecStart=/usr/bin/python3 -m http.server 8799 --bind 127.0.0.1 --directory /var/www/molecule-nginx
+          User=nobody
+
+    - name: Start the local HTTP origin
+      ansible.builtin.systemd_service:
+        name: molecule-nginx-origin.service
+        state: started
+        daemon_reload: true
+
+    - name: Configure a loopback HTTPS reverse proxy
+      ansible.builtin.include_role:
+        name: ../../../nginx
+      vars:
+        nginx_start_after: [molecule-nginx-origin.service]
+        nginx_sites:
+          - server_name: proxy.example.test
+            listen_address: 127.0.0.1
+            listen_port: 9443
+            upstream: http://127.0.0.1:8799
+            certificate: /etc/ssl/certs/molecule-nginx.pem
+            certificate_key: /etc/ssl/private/molecule-nginx.key
+            websockets: true
+            proxy_buffering: false
+            proxy_read_timeout: 300
+            client_max_body_size: 32m

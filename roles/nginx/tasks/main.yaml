@@ -1,0 +1,100 @@
+---
+- name: Require at least one HTTPS reverse proxy site
+  ansible.builtin.assert:
+    that:
+      - nginx_sites is sequence and nginx_sites is not string
+      - nginx_sites | length > 0
+    quiet: true
+
+- name: Validate HTTPS reverse proxy sites
+  ansible.builtin.assert:
+    that:
+      - site.listen_address is match('^([0-9.]+|\[[a-fA-F0-9:.]+\])$')
+      - site.listen_port | default(443) | int in range(1, 65536)
+      - site.server_name is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')
+      - site.upstream is match('^https?://([a-zA-Z0-9._-]+|\[[a-fA-F0-9:.]+\])(:[0-9]+)?$')
+      - site.certificate is match('^/[a-zA-Z0-9_./-]+$')
+      - site.certificate_key is match('^/[a-zA-Z0-9_./-]+$')
+      - site.websockets | default(false) is boolean
+      - site.proxy_buffering | default(true) is boolean
+      - site.client_max_body_size is not defined or site.client_max_body_size is match('^[0-9]+[kKmMgG]?$')
+      - site.proxy_read_timeout is not defined or (site.proxy_read_timeout is integer and site.proxy_read_timeout > 0)
+    quiet: true
+  loop: "{{ nginx_sites }}"
+  loop_control:
+    loop_var: site
+    label: "{{ site.server_name | default('unnamed site') }}"
+
+- name: Validate nginx's startup dependencies
+  ansible.builtin.assert:
+    that: item is match('^[a-zA-Z0-9_.@:-]+\.(service|socket|target)$')
+    quiet: true
+  loop: "{{ nginx_start_after }}"
+
+- name: Install nginx without automatically starting the default site
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    policy_rc_d: 101
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Disable the Debian default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  when: nginx_disable_default_site
+  notify: Reload nginx reverse proxy
+
+- name: Configure the HTTPS reverse proxy sites
+  ansible.builtin.template:
+    src: reverse-proxy.conf.j2
+    dest: /etc/nginx/sites-available/ansible-reverse-proxy
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx reverse proxy
+
+- name: Enable the HTTPS reverse proxy sites
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/ansible-reverse-proxy
+    dest: /etc/nginx/sites-enabled/ansible-reverse-proxy
+    state: link
+  notify: Reload nginx reverse proxy
+
+- name: Configure startup dependencies when requested
+  when: nginx_start_after | length > 0
+  block:
+    - name: Create the nginx systemd drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/nginx.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Start nginx after its configured dependencies
+      ansible.builtin.template:
+        src: start-after.conf.j2
+        dest: /etc/systemd/system/nginx.service.d/ansible-start-after.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Remove the managed startup drop-in when no dependencies are configured
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d/ansible-start-after.conf
+    state: absent
+  when: nginx_start_after | length == 0
+
+- name: Verify the nginx configuration before applying it
+  ansible.builtin.command:
+    argv: [nginx, -t]
+  changed_when: false
+
+- name: Enable and start nginx
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    daemon_reload: true
+    enabled: true
+    state: started

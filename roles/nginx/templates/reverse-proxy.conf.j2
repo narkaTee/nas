@@ -1,0 +1,37 @@
+map $http_upgrade $ansible_proxy_connection {
+    default upgrade;
+    '' close;
+}
+
+{% for site in nginx_sites %}
+server {
+    listen {{ site.listen_address }}:{{ site.listen_port | default(443) }} ssl;
+    server_name {{ site.server_name }};
+    ssl_certificate {{ site.certificate }};
+    ssl_certificate_key {{ site.certificate_key }};
+    ssl_protocols TLSv1.2 TLSv1.3;
+{% if site.client_max_body_size is defined %}
+    client_max_body_size {{ site.client_max_body_size }};
+{% endif %}
+
+    location / {
+        proxy_pass {{ site.upstream }};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+{% if site.proxy_read_timeout is defined %}
+        proxy_read_timeout {{ site.proxy_read_timeout }}s;
+{% endif %}
+{% if site.websockets | default(false) %}
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $ansible_proxy_connection;
+{% endif %}
+{% if not (site.proxy_buffering | default(true)) %}
+        proxy_buffering off;
+{% endif %}
+    }
+}
+
+{% endfor %}
