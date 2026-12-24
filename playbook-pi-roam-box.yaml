@@ -1,0 +1,19 @@
+---
+- name: Resolve the Pi Roam host address
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Set the connection address for this run
+      ansible.builtin.add_host:
+        name: pi-roam-box
+        ansible_host: >-
+          {{ lookup('community.general.onepassword', 'pi-roam-box', field='host') }}
+      changed_when: false
+
+- name: Set up pi-roam-box
+  hosts: pi-roam-box
+  become: true
+  roles:
+    - role: nftables
+    - role: auto-upgrade

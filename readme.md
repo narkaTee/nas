@@ -41,6 +41,17 @@ and do other linux stuff!
 
 see [ha-host](docs/ha-host.md)
 
+## pi-roam-box
+
+After bootstrap, store the printed IP in the `host` field of the `pi-roam-box` 1Password item.
+If you have multiple accounts, prefix the command with `OP_ACCOUNT='YOUR_ACCOUNT_ID'`.
+
+```sh
+uv run ansible-playbook playbook-pi-roam-box.yaml
+```
+
+The playbook reads the IP from 1Password once per run.
+
 # Hetzner bootstrap
 
 Requires Bash, `hcloud`, `jq`, `timeout`, and OpenSSH with a key loaded in the agent. Use `fzf` for `--select`. The script uses the current `hcloud` context or `HCLOUD_TOKEN`. If you use 1Password, make the token available or the hcloud plugin it setup.

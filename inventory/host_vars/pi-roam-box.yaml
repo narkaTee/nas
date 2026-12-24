@@ -1,0 +1,12 @@
+---
+ansible_user: ansible
+ansible_pipelining: true
+
+nftables_config:
+  input:
+    policy: drop
+    presets:
+      - baseline
+      - dhcp_client
+      - ssh
+    rules: []
