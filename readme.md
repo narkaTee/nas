@@ -47,7 +47,8 @@ After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
 
 | Field | Value |
 |---|---|
-| `host` | VM public IP or hostname |
+| `host` | VM public IPv4 address for SSH and the public DNS `A` record |
+| `ipv6` | VM public IPv6 address for the public DNS `AAAA` record |
 | `user` | Dedicated Linux user for Pi Roam, for example `piroam` |
 | `zone` | Cloudflare DNS zone, for example `example.com` |
 | `cloudflare-api-token` | Token with DNS edit permission for that zone |
@@ -59,7 +60,9 @@ After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
 
 Generate wireguard credentials manually or if you are lucky the remote site can generate a config for you.
 
-The DNS name uses the `pi-roam` label from the host inventory and the `zone` from 1Password.
+`pi-roam.<zone>` points to the private WireGuard address for the app.
+`pi-roam-host.<zone>` points to the VM's public IPv4 and IPv6 addresses. All
+three Cloudflare records are DNS-only.
 The playbook reads the host item and the public key from the `priv` SSH Key
 item. Keep the matching key available through your local SSH agent. Before
 replacing the management keys, the playbook verifies that `priv` can already

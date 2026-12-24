@@ -8,6 +8,7 @@ nodejs_auto_updates: true
 
 pi_roam_user: "{{ hostvars['localhost'].pi_roam_fields.user | trim }}"
 pi_roam_dns_label: pi-roam
+pi_roam_public_dns_label: pi-roam-host
 pi_roam_dns_zone: "{{ hostvars['localhost'].pi_roam_fields.zone | trim | lower }}"
 pi_roam_fqdn: "{{ pi_roam_dns_label }}.{{ pi_roam_dns_zone }}"
 pi_roam_home_network: 10.143.174.0/24
@@ -50,6 +51,18 @@ cloudflare_dns_records:
     record: "{{ pi_roam_dns_label }}"
     type: A
     value: "{{ pi_roam_wireguard_ipv4 }}"
+    proxied: false
+    solo: true
+  - zone: "{{ pi_roam_dns_zone }}"
+    record: "{{ pi_roam_public_dns_label }}"
+    type: A
+    value: "{{ hostvars['localhost'].pi_roam_fields.host | trim }}"
+    proxied: false
+    solo: true
+  - zone: "{{ pi_roam_dns_zone }}"
+    record: "{{ pi_roam_public_dns_label }}"
+    type: AAAA
+    value: "{{ hostvars['localhost'].pi_roam_fields.ipv6 | trim }}"
     proxied: false
     solo: true
 

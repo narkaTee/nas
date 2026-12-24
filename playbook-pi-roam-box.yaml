@@ -1,5 +1,5 @@
 ---
-# Only one 1pw prompt per provisioning run plz
+# Only two 1pw prompt per provisioning run plz
 - name: Read the Pi Roam connection settings
   hosts: localhost
   connection: local
@@ -7,6 +7,7 @@
   vars:
     pi_roam_required_fields:
       - host
+      - ipv6
       - user
       - zone
       - cloudflare-api-token
@@ -40,6 +41,22 @@
         fail_msg: "Set the '{{ item }}' field in the pi-roam-box 1Password item."
         quiet: true
       loop: "{{ pi_roam_required_fields }}"
+
+    - name: Validate addresses for the public DNS records
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -c
+          - |
+            import sys
+            from ipaddress import IPv4Address, IPv6Address
+            IPv4Address(sys.argv[1])
+            if IPv6Address(sys.argv[2]).scope_id is not None:
+                sys.exit("The ipv6 field must not contain an interface scope.")
+          - "{{ pi_roam_fields.host | trim }}"
+          - "{{ pi_roam_fields.ipv6 | trim }}"
+      changed_when: false
+      check_mode: false
 
     - name: Set the connection address for this run
       ansible.builtin.add_host:
