@@ -1,0 +1,6 @@
+---
+pi_roam_home: "/home/{{ pi_roam_user }}"
+pi_roam_install_dir: "{{ pi_roam_home }}/.local/share/pi-roam-ansible"
+pi_roam_release_dir: "{{ pi_roam_install_dir }}/releases/{{ pi_roam_version }}"
+pi_roam_node_bin: /opt/nodejs/current/bin
+pi_roam_account_comment: Pi Roam service account

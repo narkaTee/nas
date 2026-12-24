@@ -48,6 +48,7 @@ After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
 | Field | Value |
 |---|---|
 | `host` | VM public IP or hostname |
+| `user` | Dedicated Linux user for Pi Roam, for example `piroam` |
 | `wireguard-private-key` | `[Interface] PrivateKey` from the export |
 | `wireguard-remote-public-key` | `[Peer] PublicKey` from the export |
 | `wireguard-remote-endpoint` | `[Peer] Endpoint` from the export, including the port |
@@ -63,6 +64,14 @@ uv run ansible-playbook playbook-pi-roam-box.yaml
 ```
 
 It stores the VM's WireGuard config at `/etc/wireguard/wg0.conf` with root-only access so the tunnel can start after reboot.
+
+Pi Roam runs on `127.0.0.1:8799` as the dedicated user. From the home LAN:
+
+```sh
+ssh -N -L 8799:127.0.0.1:8799 ansible@10.77.0.2
+```
+
+Open `http://localhost:8799`. On the VM, use `sudo -iu piroam` (or your chosen name) to run `pi-roam status`. See the [Pi Roam role](roles/pi_roam/README.md) for install paths and switching to the official installer.
 
 # Hetzner bootstrap
 

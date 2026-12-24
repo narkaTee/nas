@@ -1,0 +1,18 @@
+[Unit]
+Description=Pi Roam
+After=network.target
+
+[Service]
+Type=simple
+User={{ pi_roam_user }}
+Group={{ pi_roam_user }}
+WorkingDirectory={{ pi_roam_home }}
+Environment=HOME={{ pi_roam_home }}
+ExecStart={{ pi_roam_home }}/bin/pi-roam server --port 8799
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,123 @@
+---
+- name: Validate Pi Roam role settings
+  ansible.builtin.assert:
+    that:
+      - pi_roam_user | default('') is match('^[a-z_][a-z0-9_-]{0,30}$')
+      - pi_roam_user not in ['root', 'ansible', ansible_user | default('ansible')]
+      - pi_roam_source in ['npm', 'official']
+      - pi_roam_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+    quiet: true
+
+- name: Check whether the runtime username already exists
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ pi_roam_user }}"
+    fail_key: false
+
+- name: Refuse to take over an unrelated user account
+  ansible.builtin.assert:
+    that:
+      - >-
+        ansible_facts.getent_passwd[pi_roam_user] is none or
+        (ansible_facts.getent_passwd[pi_roam_user][3] == pi_roam_account_comment and
+         ansible_facts.getent_passwd[pi_roam_user][4] == pi_roam_home)
+    fail_msg: "The username {{ pi_roam_user }} belongs to a different account. Choose a dedicated Pi Roam username."
+    quiet: true
+
+- name: Install ACL tools for switching to the runtime user
+  ansible.builtin.apt:
+    name: acl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the Pi Roam runtime group
+  ansible.builtin.group:
+    name: "{{ pi_roam_user }}"
+    system: true
+    state: present
+
+- name: Create the unprivileged Pi Roam runtime account
+  ansible.builtin.user:
+    name: "{{ pi_roam_user }}"
+    comment: "{{ pi_roam_account_comment }}"
+    group: "{{ pi_roam_user }}"
+    system: true
+    home: "{{ pi_roam_home }}"
+    create_home: true
+    shell: /bin/bash
+    password_lock: true
+
+- name: Install Pi Roam into the runtime account
+  become: true
+  become_user: "{{ pi_roam_user }}"
+  block:
+    - name: Make the runtime home private
+      ansible.builtin.file:
+        path: "{{ pi_roam_home }}"
+        state: directory
+        mode: "0700"
+
+    - name: Create the runtime user's command directory
+      ansible.builtin.file:
+        path: "{{ pi_roam_home }}/bin"
+        state: directory
+        mode: "0700"
+
+    - name: Install a pinned release from npm
+      ansible.builtin.include_tasks: npm.yaml
+      when: pi_roam_source == 'npm'
+
+    - name: Check the official launcher before switching the service
+      when: pi_roam_source == 'official'
+      block:
+        - name: Inspect the official Pi Roam launcher
+          ansible.builtin.stat:
+            path: "{{ pi_roam_home }}/.local/bin/pi-roam"
+            follow: true
+          register: pi_roam_official_launcher
+
+        - name: Require an executable official launcher
+          ansible.builtin.assert:
+            that:
+              - pi_roam_official_launcher.stat.isreg | default(false)
+              - pi_roam_official_launcher.stat.executable | default(false)
+            fail_msg: "Install the official Pi Roam build as {{ pi_roam_user }} before choosing the official source."
+
+    - name: Install the login shell launcher
+      ansible.builtin.template:
+        src: pi-roam.j2
+        dest: "{{ pi_roam_home }}/bin/pi-roam"
+        mode: "0700"
+      register: pi_roam_launcher
+
+- name: Install the Pi Roam systemd service
+  ansible.builtin.template:
+    src: pi-roam.service.j2
+    dest: /etc/systemd/system/pi-roam.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: pi_roam_unit
+
+- name: Enable Pi Roam and activate any changes
+  ansible.builtin.systemd_service:
+    name: pi-roam.service
+    enabled: true
+    daemon_reload: true
+    state: >-
+      {{ 'restarted' if pi_roam_unit.changed or pi_roam_launcher.changed
+         or (pi_roam_release_link.changed | default(false)) else 'started' }}
+
+- name: Wait for the default Pi Roam instance on loopback
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8799/
+    timeout: 5
+    use_proxy: false
+    follow_redirects: none
+    status_code: 200
+  register: pi_roam_health
+  until: pi_roam_health.status == 200
+  retries: 12
+  delay: 2
+  when: not ansible_check_mode

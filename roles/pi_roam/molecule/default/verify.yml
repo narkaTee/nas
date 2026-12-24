@@ -1,0 +1,44 @@
+---
+- name: Verify the service and XDG paths
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Check that the switched Pi Roam answers on loopback
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8799/
+        use_proxy: false
+        status_code: 200
+
+    - name: Inspect sockets for the Pi Roam port
+      ansible.builtin.command:
+        argv: [ss, -Hltn, "sport = :8799"]
+      register: pi_roam_sockets
+      changed_when: false
+
+    - name: Check which user runs Pi Roam
+      ansible.builtin.command:
+        argv: [systemctl, show, pi-roam.service, --property=User, --value]
+      register: pi_roam_service_user
+      changed_when: false
+
+    - name: Read the config and data fixtures
+      ansible.builtin.slurp:
+        src: "/home/piroam/{{ item }}/.molecule-preserve"
+      loop:
+        - .config/pi/server/default
+        - .local/share/pi/pis/default
+      register: pi_roam_preserved_files
+
+    - name: Inspect the login wrapper after switching
+      ansible.builtin.slurp:
+        src: /home/piroam/bin/pi-roam
+      register: pi_roam_switched_wrapper
+
+    - name: Verify loopback access, runtime account, and preserved state
+      ansible.builtin.assert:
+        that:
+          - pi_roam_sockets.stdout_lines | length == 1
+          - "'127.0.0.1:8799' in pi_roam_sockets.stdout"
+          - pi_roam_service_user.stdout == 'piroam'
+          - pi_roam_preserved_files.results | map(attribute='content') | unique | list == [('keep me\n' | b64encode)]
+          - "'/home/piroam/.local/bin/pi-roam' in (pi_roam_switched_wrapper.content | b64decode)"

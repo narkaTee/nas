@@ -1,0 +1,69 @@
+---
+- name: Create Pi Roam's Ansible release directory
+  ansible.builtin.file:
+    path: "{{ pi_roam_install_dir }}/releases"
+    state: directory
+    mode: "0700"
+
+- name: Check whether the requested Pi Roam release is installed
+  ansible.builtin.stat:
+    path: "{{ pi_roam_release_dir }}/node_modules/.bin/pi-roam"
+    follow: true
+  register: pi_roam_release
+
+- name: Stage and publish the pinned Pi Roam release
+  when: not pi_roam_release.stat.exists and not ansible_check_mode
+  block:
+    - name: Create a private staging directory
+      ansible.builtin.tempfile:
+        path: "{{ pi_roam_install_dir }}/releases"
+        prefix: .staging-
+        state: directory
+      register: pi_roam_stage
+
+    - name: Install the pinned npm package without lifecycle scripts
+      ansible.builtin.command:
+        argv:
+          - "{{ pi_roam_node_bin }}/npm"
+          - install
+          - --prefix
+          - "{{ pi_roam_stage.path }}"
+          - --ignore-scripts
+          - --omit=dev
+          - --no-audit
+          - --no-fund
+          - --save-exact
+          - "@earendil-works/pi-roam@{{ pi_roam_version }}"
+      environment:
+        HOME: "{{ pi_roam_home }}"
+        PATH: "{{ pi_roam_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+      changed_when: true
+
+    - name: Check that the staged Pi Roam launcher runs on the managed Node
+      ansible.builtin.command:
+        argv:
+          - "{{ pi_roam_stage.path }}/node_modules/.bin/pi-roam"
+          - --version
+      environment:
+        HOME: "{{ pi_roam_home }}"
+        PATH: "{{ pi_roam_node_bin }}:/usr/local/bin:/usr/bin:/bin"
+      changed_when: false
+
+    - name: Publish the staged Pi Roam release
+      ansible.builtin.command:
+        argv: [mv, -T, --, "{{ pi_roam_stage.path }}", "{{ pi_roam_release_dir }}"]
+        creates: "{{ pi_roam_release_dir }}"
+
+  always:
+    - name: Remove any remaining staging directory
+      ansible.builtin.file:
+        path: "{{ pi_roam_stage.path }}"
+        state: absent
+      when: pi_roam_stage.path is defined
+
+- name: Point the launcher at the pinned release
+  ansible.builtin.file:
+    src: "{{ pi_roam_release_dir }}"
+    dest: "{{ pi_roam_install_dir }}/current"
+    state: link
+  register: pi_roam_release_link

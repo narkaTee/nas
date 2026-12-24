@@ -1,0 +1,20 @@
+---
+- name: Install Node.js and Pi Roam
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Install login and socket inspection tools for the test
+      ansible.builtin.apt:
+        name: [sudo, iproute2]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install the signed Node.js runtime
+      ansible.builtin.include_role:
+        name: ../../../nodejs
+
+    - name: Install Pi Roam for a dedicated user
+      ansible.builtin.include_role:
+        name: ../../../pi_roam
+      vars:
+        pi_roam_user: piroam

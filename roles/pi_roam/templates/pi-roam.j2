@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+{% if pi_roam_source == 'official' %}
+exec "{{ pi_roam_home }}/.local/bin/pi-roam" "$@"
+{% else %}
+export PATH="{{ pi_roam_node_bin }}:$PATH"
+exec "{{ pi_roam_install_dir }}/current/node_modules/.bin/pi-roam" "$@"
+{% endif %}

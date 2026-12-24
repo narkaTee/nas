@@ -6,6 +6,8 @@ nodejs_major: 26
 nodejs_release_cooldown_days: 3
 nodejs_auto_updates: true
 
+pi_roam_user: "{{ hostvars['localhost'].pi_roam_fields.user | trim }}"
+
 wireguard_interface: wg0
 wireguard_address: 10.77.0.2/32
 wireguard_listen_port: 51820

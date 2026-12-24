@@ -1,0 +1,48 @@
+---
+- name: Exercise switching to an official-style launcher
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Run the Ansible launcher through a real login shell
+      ansible.builtin.command:
+        argv: [sudo, -iu, piroam, pi-roam, --version]
+      changed_when: false
+
+    - name: Set up a replacement launcher and state fixtures as the runtime user
+      become: true
+      become_user: piroam
+      block:
+        - name: Create the official launcher and XDG fixture directories
+          ansible.builtin.file:
+            path: "/home/piroam/{{ item }}"
+            state: directory
+            mode: "0700"
+          loop:
+            - .local/bin
+            - .config/pi/server/default
+            - .local/share/pi/pis/default
+
+        - name: Put a fixture in each XDG path
+          ansible.builtin.copy:
+            dest: "/home/piroam/{{ item }}/.molecule-preserve"
+            content: "keep me\n"
+            mode: "0600"
+          loop:
+            - .config/pi/server/default
+            - .local/share/pi/pis/default
+
+        - name: Provide an official-style launcher fixture using the same installed binary
+          ansible.builtin.copy:
+            dest: /home/piroam/.local/bin/pi-roam
+            content: |
+              #!/bin/sh
+              export PATH="/opt/nodejs/current/bin:$PATH"
+              exec /home/piroam/.local/share/pi-roam-ansible/current/node_modules/.bin/pi-roam "$@"
+            mode: "0700"
+
+    - name: Point the service and login wrapper at the replacement launcher
+      ansible.builtin.include_role:
+        name: ../../../pi_roam
+      vars:
+        pi_roam_user: piroam
+        pi_roam_source: official
