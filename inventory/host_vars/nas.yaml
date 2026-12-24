@@ -117,18 +117,26 @@ cloudflare_dns_records:
     record: nas
     type: A
     value: "{{ ansible_facts['default_ipv4']['address'] }}"
+    proxied: false
+    solo: true
   - zone: "{{ public_dns_zone_name }}"
     record: nas-kvm
     type: A
     value: "10.143.174.89"
+    proxied: false
+    solo: true
   - zone: "{{ public_dns_zone_name }}"
     record: ha-host
     type: A
     value: "10.143.174.11"
+    proxied: false
+    solo: true
   - zone: "{{ public_dns_zone_name }}"
     record: ha
     type: A
     value: "10.143.174.12"
+    proxied: false
+    solo: true
 
 certbot_dns_cloudflare_api_token: "{{ cloudflare_dns_api_token }}"
 certbot_dns_email: "{{ lookup('community.general.onepassword', 'letsencrypt email', vault='nas', field='email') }}"
