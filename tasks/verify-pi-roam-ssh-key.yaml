@@ -1,0 +1,74 @@
+---
+- name: Read only the public key from the 1Password SSH key item
+  ansible.builtin.command:
+    argv: [op, item, get, priv, --fields, label=public key, --format=human-readable]
+  register: pi_roam_ssh_item
+  changed_when: false
+  check_mode: false
+
+- name: Keep the selected SSH public key for this run
+  ansible.builtin.set_fact:
+    pi_roam_ssh_public_key: "{{ pi_roam_ssh_item.stdout | trim }}"
+
+- name: Require a single OpenSSH public key from priv
+  ansible.builtin.assert:
+    that: pi_roam_ssh_public_key is match('^[A-Za-z0-9@._+-]+ [A-Za-z0-9+/]+=*( [^\r\n]*)?$')
+    fail_msg: The 1Password item priv must have one OpenSSH public key in its public key field.
+    quiet: true
+
+- name: Verify management access with the selected key before replacing authorized keys
+  when: not ansible_check_mode
+  block:
+    - name: Save the public key to a temporary identity file
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .pub
+      register: pi_roam_test_identity
+      changed_when: false
+
+    - name: Put the selected key in the temporary identity file
+      ansible.builtin.copy:
+        content: "{{ pi_roam_ssh_public_key ~ '\n' }}"
+        dest: "{{ pi_roam_test_identity.path }}"
+        mode: "0600"
+      changed_when: false
+
+    - name: Test SSH authentication using only the selected agent key
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -F
+          - /dev/null
+          - -o
+          - BatchMode=yes
+          - -o
+          - IdentitiesOnly=yes
+          - -o
+          - PreferredAuthentications=publickey
+          - -o
+          - StrictHostKeyChecking=yes
+          - -o
+          - ConnectTimeout=10
+          - -i
+          - "{{ pi_roam_test_identity.path }}"
+          - -l
+          - "{{ hostvars['pi-roam-box'].ansible_user }}"
+          - --
+          - "{{ hostvars['pi-roam-box'].ansible_host }}"
+          - "true"
+      changed_when: false
+
+  rescue:
+    - name: Abort without changing management keys if authentication fails
+      ansible.builtin.fail:
+        msg: >-
+          The key in 1Password item priv could not authenticate as the management user.
+          Make sure the trusted host key and the matching private key in your SSH agent are available.
+
+  always:
+    - name: Remove the temporary public identity file
+      ansible.builtin.file:
+        path: "{{ pi_roam_test_identity.path }}"
+        state: absent
+      changed_when: false
+      when: pi_roam_test_identity.path is defined

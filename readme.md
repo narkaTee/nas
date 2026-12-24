@@ -60,8 +60,11 @@ After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
 Generate wireguard credentials manually or if you are lucky the remote site can generate a config for you.
 
 The DNS name uses the `pi-roam` label from the host inventory and the `zone` from 1Password.
-The playbook reads the 1Password item once per run.
-If you have multiple accounts, prefix the command with `OP_ACCOUNT='YOUR_ACCOUNT_ID'`.
+The playbook reads the host item and the public key from the `priv` SSH Key
+item. Keep the matching key available through your local SSH agent. Before
+replacing the management keys, the playbook verifies that `priv` can already
+log in as `ansible`. If you have multiple 1Password accounts, prefix the
+command with `OP_ACCOUNT='YOUR_ACCOUNT_ID'`.
 
 ```sh
 uv run ansible-playbook playbook-pi-roam-box.yaml
@@ -78,8 +81,7 @@ contact email.
 For the first sign-in, open an SSH forward from the home LAN:
 
 ```sh
-ssh -L 8799:127.0.0.1:8799 ansible@<ip>
-sudo -iu <user>
+ssh -L 8799:127.0.0.1:8799 <user>@<ip>
 pi-roam # prints login links
 ```
 
@@ -88,7 +90,6 @@ Sign in at `http://localhost:8799` and add the full hostname, such as
 `https://pi-roam.example.com` from the LAN.
 Remember to add a DNS rebinding exception for that hostname.
 
-On the VM, use `sudo -iu piroam` (or your chosen name) to run `pi-roam status`.
 See the [Pi Roam role](roles/pi_roam/README.md) for switching installers.
 
 # Hetzner bootstrap

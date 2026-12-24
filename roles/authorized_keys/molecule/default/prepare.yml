@@ -1,0 +1,52 @@
+---
+- name: Start an SSH server for the two test accounts
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Install OpenSSH and privilege switching tools
+      ansible.builtin.apt:
+        name: [openssh-server, sudo, acl]
+        update_cache: true
+        cache_valid_time: 3600
+        policy_rc_d: 101
+
+    - name: Create the test accounts
+      ansible.builtin.user:
+        name: "{{ item }}"
+        create_home: true
+        shell: /bin/bash
+        password_lock: true
+      loop:
+        - ansible-test
+        - piroam-test
+
+    - name: Generate the test SSH identity
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -f, /root/molecule-ssh]
+        creates: /root/molecule-ssh
+
+    - name: Read the test server's host key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: authorized_keys_test_host_key
+
+    - name: Trust the test server's host key
+      ansible.builtin.copy:
+        content: "{{ '127.0.0.1 ' ~ (authorized_keys_test_host_key.content | b64decode | trim) ~ '\n' }}"
+        dest: /root/molecule-known-hosts
+        mode: "0600"
+
+    - name: Apply the VM's key-only SSH policy
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-molecule.conf
+        content: |
+          AuthenticationMethods publickey
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+        mode: "0644"
+
+    - name: Start sshd
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: started

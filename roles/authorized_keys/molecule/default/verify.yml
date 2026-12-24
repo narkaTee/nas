@@ -1,0 +1,52 @@
+---
+- name: Verify the two SSH logins and key-file permissions
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Authenticate to sshd using the test key
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -F
+          - /dev/null
+          - -o
+          - BatchMode=yes
+          - -o
+          - StrictHostKeyChecking=yes
+          - -o
+          - UserKnownHostsFile=/root/molecule-known-hosts
+          - -i
+          - /root/molecule-ssh
+          - "{{ item }}@127.0.0.1"
+          - id -un
+      loop:
+        - ansible-test
+        - piroam-test
+      register: authorized_keys_login
+      failed_when: authorized_keys_login.rc != 0 or authorized_keys_login.stdout != item
+      changed_when: false
+
+    - name: Inspect the management key file
+      ansible.builtin.stat:
+        path: /home/ansible-test/.ssh/authorized_keys
+      register: authorized_keys_management_file
+
+    - name: Inspect the Pi Roam key file
+      ansible.builtin.stat:
+        path: /etc/ssh/authorized_keys/piroam-test
+      register: authorized_keys_pi_roam_file
+
+    - name: Verify ownership and permissions for both key files
+      ansible.builtin.assert:
+        that:
+          - authorized_keys_management_file.stat.pw_name == 'ansible-test'
+          - authorized_keys_management_file.stat.mode == '0600'
+          - authorized_keys_pi_roam_file.stat.pw_name == 'root'
+          - authorized_keys_pi_roam_file.stat.mode == '0644'
+
+    - name: Check that the Pi Roam user cannot write the root-owned file
+      become: true
+      become_user: piroam-test
+      ansible.builtin.command:
+        argv: [test, "!", -w, /etc/ssh/authorized_keys/piroam-test]
+      changed_when: false

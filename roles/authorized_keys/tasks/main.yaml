@@ -1,0 +1,51 @@
+---
+- name: Validate the authorized keys settings
+  ansible.builtin.assert:
+    that:
+      - authorized_keys_path | default('') is match('^/[^\r\n]+$')
+      - authorized_keys_entries | default([]) | length > 0
+      - authorized_keys_entries is sequence and authorized_keys_entries is not string
+      - authorized_keys_entries is not mapping
+      - authorized_keys_mode in ['0600', '0644']
+    fail_msg: Specify an absolute target file and a nonempty list of authorized_keys entries.
+    quiet: true
+
+- name: Check that each authorized_keys entry fits on one line
+  ansible.builtin.assert:
+    that: item is string and item | trim | length > 0 and '\n' not in item and '\r' not in item
+    quiet: true
+  loop: "{{ authorized_keys_entries }}"
+  loop_control:
+    label: authorized key
+
+- name: Verify the SSH public keys
+  ansible.builtin.command:
+    argv: [ssh-keygen, -l, -f, /dev/stdin]
+    stdin: "{{ item }}"
+  loop: "{{ authorized_keys_entries }}"
+  loop_control:
+    label: authorized key
+  changed_when: false
+  check_mode: false
+
+- name: Find the effective file owner
+  ansible.builtin.command:
+    argv: [id, -un]
+  register: authorized_keys_owner
+  changed_when: false
+  check_mode: false
+
+- name: Find the effective file group
+  ansible.builtin.command:
+    argv: [id, -gn]
+  register: authorized_keys_group
+  changed_when: false
+  check_mode: false
+
+- name: Write the exact set of keys as the effective user
+  ansible.builtin.copy:
+    content: "{{ authorized_keys_entries | join('\n') ~ '\n' }}"
+    dest: "{{ authorized_keys_path }}"
+    owner: "{{ authorized_keys_owner.stdout }}"
+    group: "{{ authorized_keys_group.stdout }}"
+    mode: "{{ authorized_keys_mode }}"

@@ -1,0 +1,82 @@
+---
+- name: Manage the SSH key for the management account
+  become: true
+  become_user: "{{ pi_roam_management_user }}"
+  block:
+    - name: Ensure the management SSH directory is private
+      ansible.builtin.file:
+        path: "/home/{{ pi_roam_management_user }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: Install the selected management key
+      ansible.builtin.import_role:
+        name: authorized_keys
+      vars:
+        authorized_keys_path: "/home/{{ pi_roam_management_user }}/.ssh/authorized_keys"
+        authorized_keys_entries:
+          - "{{ pi_roam_login_public_key }}"
+
+- name: Create the root-owned authorized keys directory
+  ansible.builtin.file:
+    path: /etc/ssh/authorized_keys
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the selected key in Pi Roam's root-owned file
+  ansible.builtin.import_role:
+    name: authorized_keys
+  vars:
+    authorized_keys_path: "/etc/ssh/authorized_keys/{{ pi_roam_user }}"
+    authorized_keys_mode: "0644"
+    authorized_keys_entries:
+      - "{{ pi_roam_login_public_key }}"
+
+- name: Configure sshd to use the root-owned Pi Roam keys
+  vars:
+    pi_roam_sshd_config: /etc/ssh/sshd_config.d/60-pi-roam-authorized-keys.conf
+  block:
+    - name: Install the Pi Roam authorized keys configuration
+      ansible.builtin.copy:
+        content: |
+          Match User {{ pi_roam_user }}
+              AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+          Match all
+        dest: "{{ pi_roam_sshd_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      register: pi_roam_sshd_dropin
+
+    - name: Validate the complete sshd configuration
+      ansible.builtin.command:
+        argv: [/usr/sbin/sshd, -t]
+      changed_when: false
+
+    - name: Reload sshd after validation
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: reloaded
+      when: pi_roam_sshd_dropin.changed
+
+  rescue:
+    - name: Restore the previous Pi Roam sshd configuration
+      ansible.builtin.copy:
+        src: "{{ pi_roam_sshd_dropin.backup_file }}"
+        dest: "{{ pi_roam_sshd_config }}"
+        remote_src: true
+        mode: "0644"
+      when: pi_roam_sshd_dropin.backup_file is defined
+
+    - name: Remove an invalid new Pi Roam sshd configuration
+      ansible.builtin.file:
+        path: "{{ pi_roam_sshd_config }}"
+        state: absent
+      when: (pi_roam_sshd_dropin.changed | default(false)) and pi_roam_sshd_dropin.backup_file is not defined
+
+    - name: Fail after preserving the previous SSH configuration
+      ansible.builtin.fail:
+        msg: The Pi Roam sshd configuration could not be activated. The previous configuration was preserved.

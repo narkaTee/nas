@@ -1,0 +1,17 @@
+---
+- name: Apply the Pi Roam SSH setup to the test accounts
+  hosts: all
+  become: true
+  any_errors_fatal: true
+  vars:
+    pi_roam_management_user: ansible-test
+    pi_roam_user: piroam-test
+    pi_roam_login_public_key: "{{ authorized_keys_test_key.content | b64decode | trim }}"
+  tasks:
+    - name: Read the test public key
+      ansible.builtin.slurp:
+        src: /root/molecule-ssh.pub
+      register: authorized_keys_test_key
+
+    - name: Apply the Pi Roam SSH setup
+      ansible.builtin.import_tasks: ../../../../tasks/pi-roam-ssh.yaml
