@@ -12,8 +12,8 @@ The setup the certs two roles are used:
 - `cloudflare_dns` to register DNS records for hosts
 - `certbot_dns` to requests certs via lets encrypt
 
-The certs are stored in the standard lets encrypt location: `/etc/letsencrypt/live`
-Server configuration needs to be done seperately.
+Certificates are stored under `/etc/letsencrypt/live`. Server configuration is
+separate. Certbot's deploy hook reloads nginx after successful renewal.
 
 Cloudflare api tokens can be restricted to only allow access to one dns zone.
 

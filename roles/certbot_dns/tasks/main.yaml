@@ -8,7 +8,14 @@
     name:
       - certbot
       - python3-certbot-dns-cloudflare
-      - python3-certbot-nginx
+    state: present
+  tags: ['certbot_dns']
+
+# was already unused by nas so it can go
+- name: Remove the unused Certbot nginx plugin
+  ansible.builtin.package:
+    name: python3-certbot-nginx
+    state: absent
   tags: ['certbot_dns']
 
 - name: Ensure cloudflare credentials are present
@@ -16,7 +23,11 @@
     path: "{{ certbot_dns_cloudflare_credentials }}"
     option: dns_cloudflare_api_token
     value: "{{ certbot_dns_cloudflare_api_token }}"
-    mode: '0600'
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
   tags: ['certbot_dns']
 
 - name: Create certificate
@@ -29,16 +40,47 @@
     loop_var: cert_item
   tags: ['certbot_dns']
 
-- name: Create post renewal hook
-  ansible.builtin.copy:
-    dest: /etc/letsencrypt/renewal-hooks/post/certbot_dns_post_hooks
-    content: |
-      #!/usr/bin/env bash
-      {% for hook in certbot_dns_post_hooks %}
-      {{ hook }}
-      {% endfor %}
-    owner: root
-    group: root
-    mode: "0750"
-  when:
-    - certbot_dns_post_hooks is defined
+- name: Set up hooks that run after successful renewal
+  when: certbot_dns_deploy_hooks | length > 0
+  tags: ['certbot_dns']
+  block:
+    - name: Create the deploy-hook directory
+      ansible.builtin.file:
+        path: /etc/letsencrypt/renewal-hooks/deploy
+        owner: root
+        group: root
+        mode: "0755"
+        state: directory
+
+    - name: Install the certificate deploy hook
+      ansible.builtin.copy:
+        dest: /etc/letsencrypt/renewal-hooks/deploy/ansible-deploy
+        content: |
+          #!/bin/sh
+          set -eu
+          {% for hook in certbot_dns_deploy_hooks %}
+          {{ hook }}
+          {% endfor %}
+        owner: root
+        group: root
+        mode: "0750"
+
+- name: Remove the managed deploy hook when no commands are configured
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy/ansible-deploy
+    state: absent
+  when: certbot_dns_deploy_hooks | length == 0
+  tags: ['certbot_dns']
+
+- name: Remove the legacy managed post hook
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/post/certbot_dns_post_hooks
+    state: absent
+  tags: ['certbot_dns']
+
+- name: Enable the Debian Certbot renewal timer
+  ansible.builtin.systemd_service:
+    name: certbot.timer
+    enabled: true
+    state: started
+  tags: ['certbot_dns']

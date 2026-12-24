@@ -1,0 +1,34 @@
+---
+- name: Set up existing Certbot hooks
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Refresh APT metadata
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install nginx and the legacy Certbot nginx plugin without starting them
+      ansible.builtin.apt:
+        name:
+          - nginx
+          - python3-certbot-nginx
+        state: present
+        policy_rc_d: 101
+
+    - name: Create the post-hook directory
+      ansible.builtin.file:
+        path: /etc/letsencrypt/renewal-hooks/post
+        state: directory
+        mode: "0755"
+
+    - name: Install legacy and unrelated post hooks
+      ansible.builtin.copy:
+        dest: "/etc/letsencrypt/renewal-hooks/post/{{ item }}"
+        content: |
+          #!/bin/sh
+          exit 0
+        mode: "0750"
+      loop:
+        - certbot_dns_post_hooks
+        - unrelated-post-hook

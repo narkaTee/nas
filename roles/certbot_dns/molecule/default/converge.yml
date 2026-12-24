@@ -1,0 +1,13 @@
+---
+- name: Configure Certbot without contacting a certificate authority
+  hosts: all
+  any_errors_fatal: true
+  tasks:
+    - name: Apply the Certbot DNS role with a local test command
+      ansible.builtin.include_role:
+        name: ../../../certbot_dns
+      vars:
+        certbot_dns_cloudflare_api_token: molecule-placeholder
+        certbot_dns_certs: []
+        certbot_dns_deploy_hooks:
+          - touch /run/molecule-certbot-deploy

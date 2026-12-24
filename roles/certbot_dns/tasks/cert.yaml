@@ -1,15 +1,17 @@
-- name: Check if certificate already exists.
-  stat:
-    path: /etc/letsencrypt/live/{{ cert_item.domains | first | replace('*.', '') }}/cert.pem
+---
+- name: Check if the certificate already exists
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ cert_item.domains | first | replace('*.', '') }}/cert.pem"
+    follow: true
   register: _certbot_dns_letsencrypt_cert
 
-- name: Generate new certificate if one doesn't exist.
-  command: >-
-    certbot certonly
-        {% if certbot_dns_test %}--test-cert{% endif %}
-        --dns-cloudflare
-        --dns-cloudflare-credentials {{ certbot_dns_cloudflare_credentials }}
-    --noninteractive --agree-tos
-    --email {{ certbot_dns_email }}
-    -d {{ cert_item.domains | join(',') }}
+- name: Generate the certificate if it does not exist
+  ansible.builtin.command:
+    argv: >-
+      {{ ['certbot', 'certonly', '--noninteractive', '--agree-tos', '--dns-cloudflare',
+          '--dns-cloudflare-credentials', certbot_dns_cloudflare_credentials]
+         + (['--test-cert'] if certbot_dns_test else [])
+         + (['--email', certbot_dns_email] if certbot_dns_email | length > 0 else ['--register-unsafely-without-email'])
+         + ['--domains', cert_item.domains | join(',')] }}
+  changed_when: true
   when: not _certbot_dns_letsencrypt_cert.stat.exists
