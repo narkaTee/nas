@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  printf 'Usage: %s [--select|-s] SERVER_NAME\n' "${0##*/}"
+  printf 'Default: fsn1, cpx12. Use --select to pick a location and server type.\n'
+}
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+if [[ $# == 1 && ( $1 == -h || $1 == --help ) ]]; then
+  usage
+  exit 0
+fi
+name=
+select_resources=false
+for arg in "$@"; do
+  case $arg in
+    --select|-s)
+      [[ $select_resources == false ]] || die 'Specify --select only once.'
+      select_resources=true
+      ;;
+    -*) die "Unknown option: $arg" ;;
+    *)
+      [[ -z $name ]] || die 'Specify exactly one server name.'
+      name=$arg
+      ;;
+  esac
+done
+if [[ -z $name ]]; then
+  usage >&2
+  exit 1
+fi
+
+[[ $name =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]] ||
+  die 'Use a server name of 1 to 63 letters, digits, or hyphens, starting and ending with a letter or digit.'
+
+location=fsn1
+server_type=cpx12
+
+for cmd in hcloud jq ssh ssh-add ssh-keygen timeout; do
+  command -v "$cmd" >/dev/null || die "Missing command: $cmd"
+done
+if [[ $select_resources == true ]]; then
+  command -v fzf >/dev/null || die 'Missing command: fzf (required for --select)'
+fi
+
+pick_row() {
+  local prompt=$1 header=$2 rows=$3 choice
+  [[ -n $rows ]] || die "No choices for $prompt."
+  choice=$(printf '%s\n%s\n' "$header" "$rows" |
+    fzf --height=50% --reverse --header-lines=1 --no-multi --prompt="$prompt> ") ||
+    die "$prompt selection cancelled. No resources created."
+  [[ -n $choice ]] || die "$prompt selection cancelled. No resources created."
+  printf '%s\n' "${choice%%$'\t'*}"
+}
+
+template="$(dirname "${BASH_SOURCE[0]}")/bootstrap-hcloud.yaml"
+cloud_config=$(< "$template")
+
+servers=$(hcloud server list -o json)
+available=$(jq -er --arg name "$name" 'all(.[]; .name != $name) | tostring' <<< "$servers")
+[[ $available == true ]] || die "Server already exists: $name"
+
+agent_keys=$(ssh-add -L) || die 'Load a public key into your SSH agent first.'
+[[ -n $agent_keys ]] || die 'The SSH agent has no keys.'
+mapfile -t keys <<< "$agent_keys"
+
+if [[ $select_resources == true ]]; then
+  locations=$(hcloud location list -o json)
+  location_rows=$(jq -r 'sort_by(.name) | .[] | [.name, .city, .country] | @tsv' <<< "$locations")
+  location=$(pick_row 'Location' $'NAME\tCITY\tCOUNTRY' "$location_rows")
+
+  types=$(hcloud server-type list -o json)
+  type_rows=$(jq -r --arg location "$location" '
+    [
+      .[]
+      | select(all(.locations[]?; .name != $location or .available != false))
+      | . as $type
+      | .prices[]
+      | select(.location == $location)
+      | {
+          price: .price_monthly.net,
+          specs: [$type.name, $type.cores, $type.memory, $type.disk, $type.architecture]
+        }
+    ]
+    | sort_by(.price | tonumber)
+    | .[]
+    | (.specs + [.price]) | @tsv
+  ' <<< "$types")
+  server_type=$(pick_row "Server type in $location" $'NAME\tVCPU\tRAM_GB\tDISK_GB\tARCH\tMONTHLY (NET)' "$type_rows")
+fi
+
+printf 'Create %s (%s, %s, Debian 13) in the current Hetzner project. Charges apply.\n' \
+  "$name" "$server_type" "$location" >&2
+for i in "${!keys[@]}"; do
+  description=$(ssh-keygen -E sha256 -lf /dev/stdin <<< "${keys[i]}")
+  printf '%d. %s\n' "$((i + 1))" "$description" >&2
+done
+
+printf 'Select an SSH agent key (Enter to cancel): ' >&2
+IFS= read -r selection || exit 1
+selected_key=
+for i in "${!keys[@]}"; do
+  if [[ $selection == "$((i + 1))" ]]; then
+    selected_key=${keys[i]}
+    break
+  fi
+done
+[[ -n ${selected_key:-} ]] || die 'No valid key selected. No resources created.'
+
+# Strip comments before matching keys and embedding the key in YAML.
+read -r key_type key_blob _ <<< "$selected_key"
+[[ $key_type =~ ^[a-zA-Z0-9@._+-]+$ && $key_blob =~ ^[a-zA-Z0-9+/]+=*$ ]] ||
+  die 'Unsupported SSH public key format.'
+public_key="$key_type $key_blob"
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+printf '%s\n' "$public_key" > "$work/selected.pub"
+
+project_keys=$(hcloud ssh-key list -o json)
+key_id=$(jq -r --arg key "$public_key" '
+  first(.[] | select((.public_key | split(" ") | .[0:2] | join(" ")) == $key) | .id) // empty
+' <<< "$project_keys")
+if [[ -z $key_id ]]; then
+  description=$(ssh-keygen -E sha256 -lf /dev/stdin <<< "$public_key")
+  read -r _ fingerprint _ <<< "$description"
+  key_name=${fingerprint#SHA256:}
+  key_name=${key_name//\//_}
+  key_name=bootstrap-${key_name//+/-}
+  key_result=$(hcloud ssh-key create --name "$key_name" --public-key "$public_key" -o json)
+  key_id=$(jq -er '.ssh_key.id | numbers' <<< "$key_result") ||
+    die "No key ID returned after creating $key_name. Check the Hetzner project before retrying."
+fi
+
+cloud_config=${cloud_config/__SSH_PUBLIC_KEY__/$public_key}
+if ! result=$(hcloud server create --name "$name" --type "$server_type" \
+  --location "$location" --image debian-13 --ssh-key "$key_id" \
+  --user-data-from-file - -o json <<< "$cloud_config"); then
+  die "Creation did not complete successfully. Check the Hetzner project for $name before retrying."
+fi
+
+if ! ip=$(jq -er '.server.public_net.ipv4.ip | strings | select(length > 0)' <<< "$result"); then
+  die "No IPv4 address returned. Check the Hetzner project for $name before retrying."
+fi
+
+# Trust on first use only for these checks, without changing normal SSH trust.
+ssh_check=(
+  ssh -F /dev/null -n
+  -o BatchMode=yes -o ConnectTimeout=5
+  -o StrictHostKeyChecking=accept-new -o GlobalKnownHostsFile=/dev/null
+  -o "UserKnownHostsFile=\"$work/known_hosts\""
+  -o ForwardAgent=no -o IdentitiesOnly=yes -i "$work/selected.pub"
+  "ansible@$ip"
+)
+
+printf '\nServer created: %s (%s). Waiting for SSH and sudo.\n' "$name" "$ip"
+deadline=$((SECONDS + 180))
+until timeout 10s "${ssh_check[@]}" sudo -n true >/dev/null 2>&1; do
+  (( SECONDS < deadline )) ||
+    die "$name ($ip) did not become reachable over SSH with sudo. The VM was not deleted."
+  sleep 3
+done
+
+printf 'Waiting for cloud-init (up to 10 minutes).\n'
+if ! timeout 600s "${ssh_check[@]}" sudo -n cloud-init status --wait; then
+  die "Could not verify cloud-init on $name ($ip). Check /var/log/cloud-init-output.log. The VM was not deleted."
+fi
+
+printf '\nServer ready. Connect and verify the host fingerprint:\n'
+printf '  ssh ansible@%s\n' "$ip"

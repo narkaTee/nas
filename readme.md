@@ -40,3 +40,22 @@ Why the heck not bare-metal? Because I want to be able to properly monitor the h
 and do other linux stuff!
 
 see [ha-host](docs/ha-host.md)
+
+# Hetzner bootstrap
+
+Requires Bash, `hcloud`, `jq`, `timeout`, and OpenSSH with a key loaded in the agent. Use `fzf` for `--select`. The script uses the current `hcloud` context or `HCLOUD_TOKEN`. If you use 1Password, make the token available or the hcloud plugin it setup.
+
+```sh
+./utils/bootstrap-hcloud pi-roam-box            # fsn1, cpx12
+./utils/bootstrap-hcloud --select pi-roam-test  # or -s
+```
+
+`--select` uses `fzf` to pick a location, then a server type in that location sorted by monthly price. Select a key by number to create a billable Debian 13 VM. An existing name is refused. First boot sets up key-only SSH for `ansible` and enables SSHGuard.
+
+The script waits for SSH and cloud-init before printing the connection command. Its host key check uses a temporary file, so your first manual SSH connection still asks you to verify the fingerprint.
+
+```sh
+ssh ansible@203.0.113.10  # replace with the printed IP
+```
+
+If first boot fails, inspect `/var/log/cloud-init-output.log` on the VM. The script does not install Pi Roam or delete a VM on failure.
