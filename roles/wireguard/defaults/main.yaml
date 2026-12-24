@@ -1,0 +1,6 @@
+---
+wireguard_interface: wg0
+wireguard_listen_port: 51820
+wireguard_preshared_key: ""
+wireguard_peer_endpoint: ""
+wireguard_persistent_keepalive: 0

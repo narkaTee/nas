@@ -2,6 +2,17 @@
 ansible_user: ansible
 ansible_pipelining: true
 
+wireguard_interface: wg0
+wireguard_address: 10.77.0.2/32
+wireguard_listen_port: 51820
+wireguard_peer_allowed_ips:
+  - 10.143.174.0/24
+wireguard_private_key: "{{ hostvars['localhost'].pi_roam_fields['wireguard-private-key'] | trim }}"
+wireguard_peer_public_key: "{{ hostvars['localhost'].pi_roam_fields['wireguard-remote-public-key'] | trim }}"
+wireguard_peer_endpoint: "{{ hostvars['localhost'].pi_roam_fields['wireguard-remote-endpoint'] | trim }}"
+wireguard_persistent_keepalive: 25
+wireguard_preshared_key: "{{ hostvars['localhost'].pi_roam_fields['wireguard-preshared-key'] | trim }}"
+
 nftables_config:
   input:
     policy: drop
@@ -10,3 +21,11 @@ nftables_config:
       - dhcp_client
       - ssh
     rules: []
+  forward:
+    rules:
+      - 'iifname "{{ wireguard_interface }}" drop'
+      - 'oifname "{{ wireguard_interface }}" drop'
+  output:
+    rules:
+      - 'oifname "{{ wireguard_interface }}" ct state established,related accept'
+      - 'oifname "{{ wireguard_interface }}" drop'

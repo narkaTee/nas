@@ -1,0 +1,17 @@
+[Interface]
+Address = {{ wireguard_address }}
+ListenPort = {{ wireguard_listen_port }}
+PrivateKey = {{ wireguard_private_key }}
+
+[Peer]
+PublicKey = {{ wireguard_peer_public_key }}
+{% if wireguard_preshared_key %}
+PresharedKey = {{ wireguard_preshared_key }}
+{% endif %}
+AllowedIPs = {{ wireguard_peer_allowed_ips | join(', ') }}
+{% if wireguard_peer_endpoint %}
+Endpoint = {{ wireguard_peer_endpoint }}
+{% endif %}
+{% if wireguard_persistent_keepalive | int > 0 %}
+PersistentKeepalive = {{ wireguard_persistent_keepalive }}
+{% endif %}

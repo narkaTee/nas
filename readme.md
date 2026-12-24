@@ -43,14 +43,26 @@ see [ha-host](docs/ha-host.md)
 
 ## pi-roam-box
 
-After bootstrap, store the printed IP in the `host` field of the `pi-roam-box` 1Password item.
+After bootstrap, fill in these fields in the `pi-roam-box` 1Password item:
+
+| Field | Value |
+|---|---|
+| `host` | VM public IP or hostname |
+| `wireguard-private-key` | `[Interface] PrivateKey` from the export |
+| `wireguard-remote-public-key` | `[Peer] PublicKey` from the export |
+| `wireguard-remote-endpoint` | `[Peer] Endpoint` from the export, including the port |
+| `wireguard-preshared-key` | `[Peer] PresharedKey` from the export |
+
+Generate wireguard credentials manually or if you are lucky the remote site can generate a config for you.
+
+The playbook reads the 1Password item once per run.
 If you have multiple accounts, prefix the command with `OP_ACCOUNT='YOUR_ACCOUNT_ID'`.
 
 ```sh
 uv run ansible-playbook playbook-pi-roam-box.yaml
 ```
 
-The playbook reads the IP from 1Password once per run.
+It stores the VM's WireGuard config at `/etc/wireguard/wg0.conf` with root-only access so the tunnel can start after reboot.
 
 # Hetzner bootstrap
 

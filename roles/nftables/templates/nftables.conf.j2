@@ -25,9 +25,15 @@ table inet filter {
 	}
 	chain forward {
 		type filter hook forward priority filter;
+{% for rule in nftables_config.forward.rules | default([]) %}
+		{{ rule }}
+{% endfor %}
 	}
 	chain output {
 		type filter hook output priority filter;
+{% for rule in nftables_config.output.rules | default([]) %}
+		{{ rule }}
+{% endfor %}
 	}
 }
 
